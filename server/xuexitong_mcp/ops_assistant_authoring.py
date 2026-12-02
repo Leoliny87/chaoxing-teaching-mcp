@@ -18,6 +18,7 @@ const shownAll=(sel,root=document)=>[...root.querySelectorAll(sel)].filter(shown
 const txt=e=>(e?.innerText||'').trim();
 const one=a=>a.length===1?a[0]:null;
 const exact=(sel,t,root=document)=>one(shownAll(sel,root).filter(e=>txt(e)===t));
+const loading=()=>shownAll('.el-loading-mask').some(e=>getComputedStyle(e).opacity!=='0'&&getComputedStyle(e).visibility!=='hidden');
 const dialog=one(shownAll('.el-dialog'));
 const libraryCard=id=>one(shownAll('.lib-card').filter(e=>record(e)?.id!=null && String(record(e).id)===id));
 function record(e){const label=e?.querySelector('.lib-desc-title');let n=label||e;
@@ -29,7 +30,8 @@ _LIB = """return shownAll('.lib-card').map(e=>{const v=record(e);if(!v?.id || !v
  return {id:String(v.id),name:v.baseName,description:v.description??null,pinned:txt(e).includes('已置顶')};});"""
 _DOC = """const el=document.querySelector('.el-table'), vm=el?.__vue__;let v=vm;
  while(v&&!Array.isArray(v.tableData))v=v.$parent;if(!v)throw Error('document list');
- return v.tableData.map(r=>({name:r.fileName,segments:r.segmentNum??null,status:r.stateName||r.state||'',
+ return v.tableData.map(r=>({name:r.fileName,segments:Number(r.segmentNum)>0?r.segmentNum:null,
+     list_reported_segments:r.segmentNum??null,status:r.stateName||r.state||'',
      id:String(r.id??''),resource_type:r.fileType||''}));"""
 _FAQ = r"""return shownAll('.el-table__body-wrapper tbody tr').map(row=>{
  const tab=row.closest('.el-table'),h=[...(tab?.querySelectorAll('.el-table__header-wrapper th')||[])];
@@ -125,7 +127,7 @@ class Workbench:
             raise XxtError("课程 AI 知识库工作台未加载。")
         self.origin = origin
         self.js(
-            "return !!exact('button','新增知识库') && !shownAll('.el-loading-mask').length && "
+            "return !!exact('button','新增知识库') && !loading() && "
             "(shownAll('.lib-card').length>0 || /共\\s*0\\s*条/.test(document.body.innerText));",
             wait=True,
         )
@@ -167,7 +169,7 @@ class Workbench:
             "one(shownAll('a,span,p').filter(e=>!e.childElementCount && txt(e)==='问答库'))"
         )
         self.js(
-            "return !!exact('button','添加问答') && !!document.querySelector('.el-table');",
+            "return !!exact('button:not(.cx-empty__action)','添加问答') && !!document.querySelector('.el-table');",
             wait=True,
         )
 
@@ -189,7 +191,7 @@ class Workbench:
             raise XxtError("页码须在 1 至 1000 之间。")
         while True:
             pager = self.js(_PAGER)
-            self.js("return !shownAll('.el-loading-mask').length;", wait=True)
+            self.js("return !loading();", wait=True)
             rows = self.rows(kind)
             if not isinstance(rows, list) or not isinstance(pager, dict):
                 raise XxtError("读取课程知识库分页失败。")
@@ -220,7 +222,7 @@ class Workbench:
             self.click("one(shownAll('.el-pagination .btn-next'))")
             self.js(
                 "const p=one(shownAll('.el-pagination .el-pager .active,.el-pagination .el-pager .is-active'));"
-                "return Number(txt(p))===arg && !shownAll('.el-loading-mask').length;",
+                "return Number(txt(p))===arg && !loading();",
                 current + 1,
                 wait=True,
             )
@@ -251,11 +253,15 @@ class Workbench:
 
     def segments(self, lib, name):
         self.document(lib, name)
-        self.click(
-            """(()=>{const rows=shownAll('.el-table__body-wrapper tbody tr').filter(e=>
-          [...e.cells].some(td=>txt(td).split(/\\n/).map(s=>s.trim()).includes(arg)));return exact('a,span','编辑',one(rows)||document.createElement('div'))})()""",
-            name,
-        )
+        self.click("""(()=>{const t=one(shownAll('.el-table'));if(!t)return null;
+          let vm=t.__vue__;while(vm&&!Array.isArray(vm.tableData))vm=vm.$parent;
+          const data=vm?.tableData||[], idx=data.findIndex(r=>r.fileName===arg);
+          if(idx<0||data.filter(r=>r.fileName===arg).length!==1)return null;
+          for(const root of [t.querySelector('.el-table__fixed-right'),t.querySelector('.el-table__body-wrapper')]){
+            const rows=root?.querySelectorAll('tbody tr');if(rows?.length!==data.length)continue;
+            const btn=exact('button,a','编辑',rows[idx]);if(btn)return btn;
+            const span=exact('span','编辑',rows[idx]);if(span)return span;
+          }return null})()""", name)
         self.js(
             "return location.pathname.endsWith('/doceditor') && document.body.innerText.split('返回上一级')[1]?.trim().split('\\n')[0]===arg && !!document.querySelector('.slice-card');",
             name,
@@ -335,9 +341,8 @@ def register_assistant_authoring(
         synced(stamp, source_digest)
         if found:
             return {"ok": True, "created": False, "question": q}
-        w.click("exact('button','添加问答')")
-        editor = """const form=one(shownAll('.el-form').filter(f=>f.querySelector('.el-form-item input[type=text]')));
-          const e=form?.querySelector('.el-form-item input[type=text]');
+        w.click("exact('button:not(.cx-empty__action)','添加问答')")
+        editor = """const e=one(shownAll('.el-form-item input[type=text]').filter(i=>!i.placeholder));
           const ed=Object.values(window.UE?.instants||{}).find(i=>i.isReady&&i.body?.isConnected);"""
         w.js(editor + "return !!e && !!ed;", wait=True)
         w.js(
@@ -349,7 +354,7 @@ def register_assistant_authoring(
             action=True,
         )
         w.click("exact('button','确定',dialog||document)")
-        w.js("return !dialog && !!exact('button','添加问答');", wait=True)
+        w.js("return !dialog && !!exact('button:not(.cx-empty__action)','添加问答');", wait=True)
         w.open()
         w.faq()
         result = w.page("faq", find=lambda r: faq_match(r, q))
@@ -419,16 +424,9 @@ def register_assistant_authoring(
                 "return !!dialog && !!dialog.querySelector('.el-upload-btn-dropdown button');",
                 wait=True,
             )
-            w.js(
-                "return popup(dialog?.querySelector('.el-upload-btn-dropdown button'));",
-                action=True,
-            )
-            selector = w.js(
-                """const b=exact('li','选择文件');if(!b||b!==b.parentElement.firstElementChild
-              || !/^dropdown-menu-[A-Za-z0-9_-]+$/.test(b.parentElement.id))return false;
-              return '#'+b.parentElement.id+' li:first-child';""",
-                wait=True,
-            )
+            selector = ".el-dialog input.el-upload__input[type=file]:not([webkitdirectory])"
+            w.js("const fields=document.querySelectorAll(arg);return !!dialog && fields.length===1 && dialog.contains(fields[0]);",
+                 selector, wait=True)
             w.api.b.upload_selector(selector, str(snap))
             w.js(
                 "return !!dialog && txt(dialog).includes(arg) && txt(dialog).includes('上传成功');",
@@ -678,15 +676,21 @@ def register_assistant_authoring(
           const r=await J(base+'save',POST({courseid:cid,cpi,libraryUuid:'',isPublish:'false',data:JSON.stringify(v.form)}));
           if(!r?.status || typeof r.data!=='string')return {ok:false};
           const back=await J(base+'load-data?'+new URLSearchParams({courseid:cid,cpi,libraryUuid:r.data}));
-          const f=back?.data,eq=(x,y)=>JSON.stringify(x)===JSON.stringify(y);
-          const same=!!f && f.title===patch.title && f.requirement===patch.requirement &&
-             Object.keys(patch.sceneChat).every(k=>eq(f.sceneChat?.[k],patch.sceneChat[k]));
-          return {ok:!!back?.status&&same,practice_id:r.data};""",
+          if(!back?.status||!back.data)return {ok:false};
+          const f=back.data;
+          return {ok:true,practice_id:r.data,readback:{title:f.title,requirement:f.requirement,
+            hasPublished:f.hasPublished,sceneChat:Object.fromEntries(Object.keys(patch.sceneChat).map(k=>[k,f.sceneChat?.[k]]))}};""",
             retry_safe=False,
         )
-        if not isinstance(result, dict) or not result.get("ok"):
+        verified = result.get("readback") if isinstance(result, dict) else None
+        if (
+            not isinstance(verified, dict)
+            or result.get("ok") is not True
+            or verified.get("hasPublished") is not False
+            or verified != {**patch, "hasPublished": False}
+        ):
             raise XxtError("AI 实践草稿未能完整回读。请先查实践库再重试。")
-        return {**result, "name": name, "published": False}
+        return {"ok": True, "practice_id": result["practice_id"], "name": name, "published": False}
 
 
 def library_menu(w, lib_id, title):

@@ -141,14 +141,12 @@ def test_upload_snapshot_and_readback(env, tmp_path):
     env.w.document.return_value = {"name": src.name}
     env.fp.return_value = {"size": 5, "sha256": "a" * 64}
     env.api._snapshot.return_value = (snapdir, dest, {"name": src.name})
-    env.w.js.side_effect = lambda body, *a, **k: (
-        "#dropdown-menu-1 li:first-child" if "return '#'" in body else True
-    )
+    env.w.js.return_value = True
     fn = env.tools["upload_assistant_document"]
     draft = fn("5", "2", str(src))
     assert fn("5", "2", str(src), True, draft["bind"]["file_sha256"])["ok"]
     env.api.b.upload_selector.assert_called_once_with(
-        "#dropdown-menu-1 li:first-child", str(dest)
+        ".el-dialog input.el-upload__input[type=file]:not([webkitdirectory])", str(dest)
     )
     assert not dest.exists() and src.read_text() == "hello"
 
@@ -165,7 +163,17 @@ def test_segment_stale_preview_never_saves(env):
 
 def test_real_practice_draft_saved_then_reread(env):
     env.api.on.return_value = {"status": True, "data": {"list": []}}
-    env.api.here.side_effect = [True, {"ok": True, "practice_id": "draft-1"}]
+    saved = mod.practice_fields(
+        "Example", "Ask", "Teacher", "Student", "Explain", "Start", CRIT
+    )
+    # Native responses may reorder the keys within a rubric.
+    saved["sceneChat"]["scoreStandards"] = [
+        {"score": 100, "description": "Check the sample", "dimension": "Evidence"}
+    ]
+    env.api.here.side_effect = [
+        True,
+        {"ok": True, "practice_id": "draft-1", "readback": {**saved, "hasPublished": False}},
+    ]
     env.api.wait_for.return_value = True
     fn = env.tools["create_course_practice_draft"]
     result = fn(
@@ -175,6 +183,26 @@ def test_real_practice_draft_saved_then_reread(env):
     save = env.api.here.call_args
     assert save.kwargs == {"retry_safe": False}
     assert "isPublish:'false'" in save.args[0] and "load-data" in save.args[0]
+
+
+@pytest.mark.parametrize(
+    ("score", "published"), [(95, False), (100, True), (100, None), (100, 0)],
+    ids=["changed-score", "published-draft", "missing-publication-state", "non-boolean-state"],
+)
+def test_changed_native_draft_is_not_reported_as_saved(env, score, published):
+    args = ("Example", "Ask", "Teacher", "Student", "Explain", "Start", CRIT)
+    saved = mod.practice_fields(*args)
+    saved["sceneChat"]["scoreStandards"][0]["score"] = score
+    env.api.on.return_value = {"status": True, "data": {"list": []}}
+    env.api.wait_for.return_value = True
+    env.api.here.side_effect = [
+        True,
+        {"ok": True, "practice_id": "draft-1", "readback": {**saved, "hasPublished": published}},
+    ]
+    with pytest.raises(XxtError, match="草稿未能完整回读"):
+        env.tools["create_course_practice_draft"]("5", *args, confirm=True)
+    assert env.api.here.call_count == 2
+    assert env.api.here.call_args.kwargs == {"retry_safe": False}
 
 
 @pytest.mark.parametrize(
