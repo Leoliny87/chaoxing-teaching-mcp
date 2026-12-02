@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "server"))
 from xuexitong_mcp.ops_course_patches import patch_card, replace_visible_text
 from xuexitong_mcp.ops_exhibit import hall_id, apply_fields, summarise, valid_patch
 from xuexitong_mcp.ops_exhibit_form import verified, validate_edits
-from xuexitong_mcp.ops_teaching_model import ModelLinks, change_model
+from xuexitong_mcp.ops_teaching_model import ModelLinks, change_model, viewer_hotspots
 from xuexitong_mcp.ops_portal_authoring import public_portal
 from xuexitong_mcp.xxt import XxtError
 
@@ -224,3 +224,31 @@ def test_management_media_save_uses_native_receipt_and_staged_file(tmp_path):
     cl._stage.assert_called_once()
     with pytest.raises(XxtError):
         save_management_image(cl, c, "logo", f, {"size": 5 * 1024**2 + 1}, old)
+
+
+def test_viewer_hotspots_centers_horizontal_axes_and_grounds_height():
+    bounds = {"min": {"x": -10, "y": 3, "z": -6}, "max": {"x": 10, "y": 13, "z": 2}}
+    anchor = {
+        "position": {"x": 5, "y": 3, "z": -2},
+        "cameraPosition": {"x": 5, "y": 9, "z": 6},
+        "viewDirection": {"x": 0, "y": -0.6, "z": -0.8},
+        "meshName": "bench",
+        "vertexBinding": {"indices": [1, 4, 9], "barycentric": {"x": 0.25, "y": 0.25, "z": 0.5}},
+    }
+    changes = [{"id": 1, "hotInfo": anchor}, {"id": 2, "visible": False}]
+    converted = viewer_hotspots(changes, bounds)
+    native = converted[0]["hotInfo"]
+    assert native["position"] == {"x": 0.5, "y": 0, "z": 0}
+    assert native["cameraPosition"] == {"x": 0.5, "y": 0.6, "z": 0.8}
+    assert native["viewDirection"] == {"x": 0, "y": 0.6, "z": 0.8}
+    assert native["vertexBinding"] == anchor["vertexBinding"]
+    assert converted[1] == changes[1]
+    assert anchor["position"]["x"] == 5
+    with pytest.raises(XxtError, match="重合"):
+        viewer_hotspots([{"hotInfo": dict(anchor, cameraPosition=anchor["position"])}], bounds)
+
+
+@pytest.mark.parametrize("upper", [{"x": 0, "y": 0, "z": 0}, {"x": 1, "y": -1, "z": 4}])
+def test_viewer_hotspots_rejects_invalid_extents(upper):
+    with pytest.raises(XxtError, match="最长边"):
+        viewer_hotspots([], {"min": {"x": 0, "y": 0, "z": 0}, "max": upper})
