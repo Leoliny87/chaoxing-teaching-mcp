@@ -14,6 +14,8 @@
 
 首次建模可用 `list_teaching_model_library` 查看当前教师的模型，`upload_teaching_model` 导入独立 GLB 文件，`get_teaching_model_preview` 核对公开预览入口。
 
+从建模软件导入热点时，可在 `edit_teaching_model` 传入可选参数 `source_world_bounds`。格式为 `{"min":{"x":0,"y":0,"z":0},"max":{"x":10,"y":4,"z":6}}`。传入经过所有节点变换后的整场景世界包围盒，热点和相机也应位于同一世界坐标系。工具把最长边换算为 2 个展示单位，X/Z 居中、Y 从地面计，按热点指向相机的方向生成原生视向。网格和三角形绑定保持原值。预演返回换算后的锚点，保存后在原生查看器逐个点开，核对镜头中的标本或设备。编辑已经从平台读取的锚点时省略此参数。
+
 ## 核验方式
 
 知识库文档列表中的 `list_reported_segments` 保留列表原值。部分已完成的文件仍显示 0，此时 `segments` 返回空值。使用 `read_assistant_document_segments` 进入指定文档的分片编辑器，按页读取实际总数和正文。

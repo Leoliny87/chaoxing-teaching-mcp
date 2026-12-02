@@ -103,6 +103,46 @@ def validate_anchor(value):
         raise XxtError("热点的三角网格或相机参数无效。")
 
 
+def viewer_hotspots(hotspots, bounds):
+    """Convert authoring-world anchors for the native viewer's grounded, two-unit scene."""
+    if not isinstance(bounds, dict) or set(bounds) != {"min", "max"} or not all(
+        vector(point) for point in bounds.values()
+    ):
+        raise XxtError("提供整场景世界包围盒的 min 和 max 三维坐标。")
+    lo, hi = bounds["min"], bounds["max"]
+    spans = [hi[axis] - lo[axis] for axis in "xyz"]
+    longest = max(spans)
+    if min(spans) < 0 or longest == 0:
+        raise XxtError("世界包围盒应有正的最长边，且各轴最大值应大于或等于最小值。")
+    if not isinstance(hotspots, list) or len(hotspots) > 100:
+        raise XxtError("提供至多 100 项热点变更。")
+    origin = {axis: (lo[axis] + hi[axis]) / 2 for axis in "xyz"}
+    origin["y"] = lo["y"]
+
+    def convert(point):
+        return {axis: 2 * ((point[axis] - origin[axis]) / longest) for axis in "xyz"}
+
+    result = copy.deepcopy(hotspots)
+    for patch in result:
+        if not isinstance(patch, dict):
+            raise XxtError("每项热点变更均须为对象。")
+        if "hotInfo" not in patch:
+            continue
+        anchor = patch["hotInfo"]
+        validate_anchor(anchor)
+        focus = anchor["position"]
+        camera = anchor["cameraPosition"]
+        direction = {axis: camera[axis] - focus[axis] for axis in "xyz"}
+        length = math.hypot(*direction.values())
+        if length == 0:
+            raise XxtError("相机位置不能与热点位置重合。")
+        anchor["position"] = convert(focus)
+        anchor["cameraPosition"] = convert(camera)
+        anchor["viewDirection"] = {axis: n / length for axis, n in direction.items()}
+        validate_anchor(anchor)
+    return result
+
+
 def change_model(row, settings, hotspots):
     wanted = copy.deepcopy(row)
     cfg = json.loads(row["configJSON"])
@@ -236,20 +276,29 @@ def register_models(tool, client, check_write, dry):
         settings: dict,
         hotspots: list[dict],
         confirm: bool = False,
+        source_world_bounds: dict | None = None,
     ):
         cl, c = client(), check_write(course)
         script = open_model(cl, c, portal_url, article_id, model_id)
         row = cl.here(script + "return await read();")
         if fingerprint(row) != revision:
             raise XxtError("模型已变化。")
+        if source_world_bounds is not None:
+            hotspots = viewer_hotspots(hotspots, source_world_bounds)
         wanted = change_model(row, settings, hotspots)
         if not confirm:
+            preview = {}
+            if source_world_bounds is not None:
+                preview["viewer_anchors"] = [
+                    {"id": p["id"], "hotInfo": p["hotInfo"]} for p in hotspots if "hotInfo" in p
+                ]
             return dry(
                 c,
                 "修改三维教学模型",
                 model=model_id,
                 settings=list(settings),
                 hotspot_ids=[p["id"] for p in hotspots],
+                **preview,
             )
         if row != wanted:
             cl.here(
