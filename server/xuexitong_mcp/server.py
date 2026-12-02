@@ -1999,6 +1999,102 @@ def get_graph_types(course: Course_) -> dict:
     return client().graph_types(course)
 
 
+@tool(R, "分别读取课程的图谱设置、知识点卡片开关和教师端导航标签。保留隐藏与自定义图谱的原生编号。")
+def get_graph_navigation(course: Course_) -> dict:
+    from .graph_navigation import read_navigation
+    api = client()
+    return read_navigation(api, api.ctx(course))
+
+
+@tool(R, "从教材目录解析班级，读取图谱设置和教师端导航。id 使用 list_textbooks 返回的教材编号。")
+def textbook_graph_navigation(id: Annotated[str, Field(description="教材编号")]) -> dict:
+    from .graph_navigation import read_navigation, textbook_context
+    api = client()
+    return read_navigation(api, textbook_context(api, id))
+
+
+GraphScope_ = Annotated[str, Field(description="课程或教材")]
+GraphTarget_ = Annotated[str, Field(description="课程名称或编号，或教材管理编号")]
+
+
+def _graph_write_context(api, scope, target):
+    from .graph_navigation import textbook_context
+    if scope == "课程":
+        c = api.ctx(_check_write(target).id)
+        return c, c.id
+    if scope == "教材":
+        return textbook_context(api, target), target
+    raise XxtError("范围须为课程或教材。")
+
+
+@tool(R, "读取自定义框架图的分类和引用关系，分别返回图中节点编号和被引用的原知识点编号。")
+def get_graph_framework(scope: GraphScope_, target: GraphTarget_,
+                        model_id: Annotated[str, Field(description="图谱设置中的自定义框架图编号")]) -> dict:
+    from .graph_navigation import read_framework, read_navigation, selected_model, textbook_context
+    api = client()
+    if scope == "教材":
+        c = textbook_context(api, target)
+    elif scope == "课程":
+        c = api.ctx(target)
+    else:
+        raise XxtError("范围须为课程或教材。")
+    return read_framework(api, c, selected_model(read_navigation(api, c), model_id))
+
+
+@tool(W, "按图谱设置中的实际编号调整课程或教材的单个导航入口。适用于知识列表、学习地图和已有自定义图谱。先预演，确认后保存并回读。")
+def set_graph_navigation_tab(scope: GraphScope_, target: GraphTarget_,
+                             model_id: Annotated[str, Field(description="图谱设置 settings 中的 model_id")],
+                             visible: Annotated[bool, Field(description="显示入口时为 true")],
+                             confirm: Confirm = False) -> dict:
+    from .graph_navigation import read_navigation, selected_model, set_tab
+    api = client()
+    c, target = _graph_write_context(api, scope, target)
+    before = read_navigation(api, c)
+    model = selected_model(before, model_id)
+    if not confirm:
+        return _dry(None, "调整图谱导航入口", bind={"target": target, "model_id": model["model_id"]},
+                    scope=scope, course_id=c.id, class_id=c.clazz_id, title=c.name,
+                    model=model, requested_visibility=visible)
+    return set_tab(api, c, before, model_id, visible)
+
+
+@tool(W, "在课程或数字教材的图谱设置中新增框架样式的自定义图谱。使用独立模型编号，同名同样式时复用。先预演，确认后新增并回读。")
+def create_graph_framework(scope: GraphScope_, target: GraphTarget_,
+                           name: Annotated[str, Field(description="界面接受的图谱名称，最多10个字符")],
+                           confirm: Confirm = False) -> dict:
+    from .graph_navigation import create_framework, find_framework, read_navigation
+    api = client()
+    c, target = _graph_write_context(api, scope, target)
+    before = read_navigation(api, c)
+    existing = find_framework(before, name)
+    if not confirm:
+        return _dry(None, "复用已有框架图" if existing else "新增自定义框架图",
+                    bind={"target": target}, scope=scope, course_id=c.id, class_id=c.clazz_id,
+                    title=c.name, graph_name=name, existing_model=existing, style="框架")
+    return create_framework(api, c, before, name)
+
+
+@tool(W, "给自定义框架图的一项顶层分类添加原知识点引用。分类可创建或复用，保留已有关联。先预演，确认后逐个核对图内节点和原知识点编号。")
+def add_graph_framework_references(scope: GraphScope_, target: GraphTarget_,
+                                   model_id: Annotated[str, Field(description="图谱设置中的自定义框架图编号")],
+                                   group: Annotated[str, Field(description="顶层分类的完整名称")],
+                                   point_ids: Annotated[list[str], Field(description="本课程主知识图谱中的知识点编号")],
+                                   confirm: Confirm = False, source_digest: str = "") -> dict:
+    from .graph_navigation import add_framework_group, group_plan, read_navigation, selected_model
+    api = client()
+    c, target = _graph_write_context(api, scope, target)
+    model = selected_model(read_navigation(api, c), model_id)
+    plan = group_plan(api, c, model, group, point_ids)
+    digest = hashlib.sha256(json.dumps([c.id, c.clazz_id, model, plan], sort_keys=True).encode()).hexdigest()
+    if not confirm:
+        return _dry(None, "添加框架图知识点引用", bind={"target": target, "source_digest": digest},
+                    scope=scope, course_id=c.id, class_id=c.clazz_id, model=model, group=group,
+                    parent_id=plan["parent_id"], references=plan["points"], to_add=plan["missing"])
+    if digest != source_digest:
+        raise XxtError("原知识点或框架图已变化，请重新预演。")
+    return add_framework_group(api, c, model, plan)
+
+
 @tool(W, "把课程图谱升级到新版（「体验新版」）。升级后上级知识点变成「分类」，最底层的知识点下不能再加子级，同名节点会自动加数字；"
          "平台限制切换次数。先预演，确认后升级并核对版本。")
 def upgrade_course_graph(course: Course_, confirm: Confirm = False) -> dict:
