@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "学习通防 App 跳转",
+  "version": "0.2.0",
+  "description": "在学习通网页中拦截唤起外部 App 的链接，保留普通网页导航。",
+  "content_scripts": [{
+    "matches": ["https://*.chaoxing.com/*", "https://*.xuexitong.com/*"],
+    "exclude_matches": ["https://passport.chaoxing.com/*", "https://passport2.chaoxing.com/*"],
+    "js": ["guard.js"],
+    "run_at": "document_start",
+    "all_frames": true,
+    "match_about_blank": true,
+    "world": "MAIN"
+  }]
+}

@@ -420,7 +420,8 @@ class ActivityOps(XxtBase):
             res["guard_extension"] = bool(g.get("guard"))
             res["browser_language"] = g.get("lang")
             if not res["guard_extension"]:
-                res["guard_hint"] = "当前 Chrome 配置未检测到防 App 跳转扩展。可在此配置的扩展管理页核对。"
+                res["guard_hint"] = ("当前 Chrome 配置未检测到防 App 跳转扩展。请在此配置的 chrome://extensions/ "
+                                     "中加载安装目录下的 extensions/no-app-popup-ext，再运行 health_check。")
         except BskError as e:
             res["error"] = f"BskError: {safe_error_text(e)}"
             if e.code != "login_required":

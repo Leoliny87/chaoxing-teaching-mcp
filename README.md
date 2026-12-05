@@ -2,7 +2,7 @@
 
 教师可通过 MCP 使用本机已登录的学习通浏览器管理课程和数字教材，包括章节、题库、作业、图谱、课程门户、三维模型和 AI 助教。[课程建设工具说明](docs/course-authoring.md)
 
-`main` 是合并后的主版本。正式安装与自动更新读取稳定标签。v0.10.1 的默认教师、审阅、学生角色分别注册 262、98、23 个工具。实际列表受本机角色和策略配置影响，可用 `--list-tools` 查看。
+`main` 是合并后的主版本。正式安装与自动更新读取稳定标签。v0.10.2 的默认教师、审阅、学生角色分别注册 262、98、23 个工具。实际列表受本机角色和策略配置影响，可用 `--list-tools` 查看。
 
 ## 安装与离线开发
 
@@ -17,11 +17,13 @@ python3.14 -m venv .venv
 
 浏览器端需要 Chrome、BrowserSkill CLI、daemon 和 BrowserSkill 扩展。通过 `bsk doctor` 确认扩展已连接并核对实例，再用 MCP 的 `health_check` 检查学习通登录、界面语言及防 App 跳转扩展。缺少防跳转扩展时健康检查会返回 `ok: false`。[BrowserSkill](https://github.com/Tencent/BrowserSkill)
 
+在使用 MCP 的每个 Chrome 个人资料中打开 `chrome://extensions/`，启用「开发者模式」，点击「加载未打包的扩展程序」，选择安装目录下的 `extensions/no-app-popup-ext` 文件夹。再次调用 `health_check`，可在新打开的教学活动页上核对 `guard_extension: true`。该扩展拦截学习通网页里的 `cxstudy:`、`jsbridge:` 和 `intent:` App 链接。[配套扩展](extensions/no-app-popup-ext) · [Chrome 加载说明](https://developer.chrome.com/docs/extensions/get-started/tutorial/hello-world#load-unpacked)
+
 ## 连接本机学习通
 
 在指定的 Chrome 配置中登录本人的学习通账号，仅连接该配置对应的 BrowserSkill 实例。
 
-当工具返回 `next_tool="login"` 时，在同一实例调用无参数的 `login()`。它会复用本机系统凭据库中为该账号保存的密码。首次使用或缺少凭据时由本人填写本机表单，验证码或滑块也由本人完成。
+当工具返回 `next_tool="login"` 时，在同一实例调用无参数的 `login()`。已有凭据时，它会复用本机系统凭据库中为该账号保存的密码。缺少凭据时，这次调用会在 MCP 所在电脑的默认浏览器打开本地表单，由本人填写。验证码或滑块也由本人完成。
 
 把 `config/config.example.toml` 复制到仓库外的 `~/.config/xuexitong-mcp/config.toml`，按本人的环境配置。模板的课程写入白名单和上传目录白名单均为空。MCP 宿主可参考 `config/mcp.stdio.example.json`，填写本机绝对路径及本人已有 BrowserSkill 实例 ID，不把个人配置提交到仓库。
 
