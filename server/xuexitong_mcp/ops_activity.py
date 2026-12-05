@@ -404,6 +404,8 @@ class ActivityOps(XxtBase):
             g = self.here("return {guard:!!window.__xxtNoAppGuard, lang:navigator.language}")
             res["guard_extension"] = bool(g.get("guard"))
             res["browser_language"] = g.get("lang")
+            if not res["guard_extension"]:
+                res["guard_hint"] = "当前 Chrome 配置未检测到防 App 跳转扩展。可在此配置的扩展管理页核对。"
         except BskError as e:
             res["error"] = f"BskError: {safe_error_text(e)}"
             if e.code != "login_required":

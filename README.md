@@ -6,7 +6,7 @@
 
 ## 安装与离线开发
 
-使用独立 Python 环境。Windows 建议将虚拟环境放在较短的路径，如 `%USERPROFILE%\.cache\xuexitong-mcp\venv`。`requirements-lock-py314-linux.txt` 记录已观察到的 Linux / CPython 3.14.4 环境中 28 个运行依赖版本；它不是含包哈希的完整供应链锁，未覆盖 setuptools 构建工具，干净安装和跨平台安装尚未验收。
+使用独立 Python 环境。Windows 建议将虚拟环境放在较短的路径，如 `%USERPROFILE%\.cache\xuexitong-mcp\venv`。`requirements-lock-py314-linux.txt` 提供运行依赖的版本清单。setuptools 构建工具由 pip 在构建环境中解析。
 
 ```sh
 python3.14 -m venv .venv

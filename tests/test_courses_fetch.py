@@ -142,4 +142,5 @@ def test_health_detects_language_via_static_portal_fetch(cfg, monkeypatch):
 
     assert r["courses"] == 60
     assert r["ui_language"] == "中文"
+    assert r["ok"] is False and "防 App 跳转扩展" in r["guard_hint"]
     assert any(h == M2 and "interaction" in b for h, b in on_calls)

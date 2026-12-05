@@ -43,7 +43,7 @@ def test_glb_format_checked_before_upload(tmp_path):
 def test_no_navigation_to_untrusted_resource_picker(target):
     api = Mock()
     api.chapters.return_value = [{"chapter_id": "9"}]
-    api.wait_for.side_effect = [True, target]
+    api.wait_for.side_effect = ["direct", target]
     with pytest.raises(XxtError):
         lib.ModelLibrary(api, C, "9").open()
     assert api.b.navigate.call_count == 1
@@ -56,6 +56,18 @@ def test_reject_other_courses_chapter():
     with pytest.raises(XxtError):
         lib.ModelLibrary(api, C, "10").open()
     api.b.navigate.assert_not_called()
+
+
+def test_collapsed_editor_uses_the_visible_native_menu_and_button():
+    api = Mock()
+    api.chapters.return_value = [{"chapter_id": "9"}]
+    api.wait_for.side_effect = [{"menu": "ans-cmp-menu-10"}, "cmd-resource3dV2-21", None]
+    with pytest.raises(XxtError, match="3D 资源入口"):
+        lib.ModelLibrary(api, C, "9").open()
+    assert [call.args for call in api.b.click_selector.call_args_list] == [
+        ("#ans-cmp-menu-10",), ("#cmd-resource3dV2-21",)
+    ]
+    assert api.b.navigate.call_count == 1
 
 
 def test_preview_checks_rendered_native_viewer():
