@@ -76,8 +76,10 @@ class ModelLibrary:
                 "mooc2": "1",
             }
         )
+        # The 3D toolbar is usable while chapter media are still loading.
         self.api.b.navigate(
-            f"https://{M1}/mooc-ans/edit/chapters/{cid}/{chapter}?{query}"
+            f"https://{M1}/mooc-ans/edit/chapters/{cid}/{chapter}?{query}",
+            wait="commit",
         )
         toolbar = (
             "if(location.origin!=="

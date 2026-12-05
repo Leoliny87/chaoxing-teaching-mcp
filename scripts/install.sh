@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Install xuexitong-mcp from a release tag (Linux / macOS).
-#   bash install.sh [--profile student|reviewer|teacher] [--ref v0.6.0] [--dir DIR] [--repo URL]
+#   bash install.sh [--profile student|reviewer|teacher] [--ref TAG] [--dir DIR] [--repo URL]
 # The install is a git checkout so that `update` / `rollback` work later.
 # No account, password, cookie or token is asked for or stored by this script.
 set -euo pipefail
@@ -35,8 +35,8 @@ git -C "$DIR" -c advice.detachedHead=false checkout --quiet --detach "$REF"
 
 "$PY" -m venv "$VENV"
 P="$VENV/bin/python"
-"$P" -I -c "import sys; sys.path.insert(0, '$DIR/server'); from pathlib import Path; from xuexitong_mcp.updater import check_manifest; p = check_manifest(Path('$DIR')); print('文件校验通过' if not p else '文件校验失败：' + '; '.join(p[:5])); sys.exit(1 if p else 0)"
-"$P" -m pip install --disable-pip-version-check -q -r "$DIR/requirements-lock-py314-linux.txt"
+"$P" -I -c "import sys; from pathlib import Path; root = Path(sys.argv[1]); sys.path.insert(0, str(root/'server')); from xuexitong_mcp.updater import check_manifest; p = check_manifest(root); print('文件校验通过' if not p else '文件校验失败：' + '; '.join(p[:5])); sys.exit(bool(p))" "$DIR"
+"$P" -m pip install --disable-pip-version-check -q -r "$DIR/requirements-lock-py314-linux.txt" -e "$DIR/server"
 
 CFG="$CFG_DIR/config.toml"
 if [ ! -e "$CFG" ]; then
@@ -50,8 +50,9 @@ fi
 cat <<EOF
 
 安装完成。MCP 客户端配置示例：
-{"mcpServers": {"xuexitong": {"command": "$P", "args": ["-I", "$DIR/scripts/launch_stdio.py"],
-  "env": {"XUEXITONG_MCP_BROWSER": "填你的 BrowserSkill 实例 ID", "BSK_AUTO_START": "0", "BSK_AUTO_UPDATE": "off"}}}}
+EOF
+"$P" -c 'import json,sys; p,launch,cfg=sys.argv[1:]; print(json.dumps({"mcpServers":{"xuexitong":{"command":p,"args":["-I",launch,"--config",cfg],"env":{"XUEXITONG_MCP_BROWSER":"填你的 BrowserSkill 实例 ID","BSK_AUTO_START":"0","BSK_AUTO_UPDATE":"off"}}}},ensure_ascii=False,indent=2))' "$P" "$DIR/scripts/launch_stdio.py" "$CFG"
+cat <<EOF
 
 以后更新：$P -I $DIR/scripts/launch_stdio.py update      回退：... rollback
 每日自动更新：$P -I $DIR/scripts/launch_stdio.py schedule  会打印要加入 crontab 的一行

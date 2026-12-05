@@ -1,3 +1,3 @@
-# 默认 MCP 源码
+# 学习通 MCP 服务端
 
-安装与限制见项目根目录 README。该目录是默认入口，候选不会自动覆盖它。公开副本尚未通过真实浏览器和完整宿主验收。
+本目录提供 `xuexitong-mcp` Python 包。软件包、命令行与 MCP 握手共用 `xuexitong_mcp.__version__`。部署时使用项目根目录的安装脚本和 `scripts/launch_stdio.py`。安装、角色权限及浏览器配置见[项目说明](https://github.com/Leoliny87/chaoxing-teaching-mcp#readme)。

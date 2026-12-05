@@ -105,3 +105,32 @@ def test_signed_tags_required_without_signers_file(repos, tmp_path):
     with pytest.raises(U.UpdateError):
         U.update(s, app, current="0.3.0", deps=False)
     assert (app / "app.py").read_text() == "print(1)\n"
+
+
+def test_update_check_compares_commit_even_when_versions_match(repos, tmp_path):
+    _, _, app = repos
+    s = settings(tmp_path)
+    assert U.update(s, app, current="0.3.0", check_only=True)["matches_release"] is True
+    g(app, "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "--allow-empty", "-qm", "local")
+    assert U.update(s, app, current="0.3.0", check_only=True)["matches_release"] is False
+
+
+def test_failed_update_restores_lock_metadata_and_previous_rollback(repos, tmp_path, monkeypatch):
+    src, bare, app = repos
+    s = settings(tmp_path)
+    s.state_file.parent.mkdir()
+    s.state_file.write_text("previous record")
+    (src / U.LOCK).write_text("mcp==2.4.0\n", encoding="utf-8")
+    release(src, "v0.3.1", "print(2)\n")
+    g(src, "push", "-q", str(bare), "--tags")
+    locks, packages = [], []
+    monkeypatch.setattr(U, "install_deps", lambda root, lock: locks.append((root / lock).read_text().strip()))
+    monkeypatch.setattr(U, "refresh_package", lambda root: packages.append((root / "app.py").read_text().strip()))
+    def fail(root):
+        raise U.UpdateError("self-test failed")
+    monkeypatch.setattr(U, "self_test", fail)
+    with pytest.raises(U.UpdateError, match="已回到原版本"):
+        U.update(s, app, current="0.3.0")
+    assert locks == ["mcp==2.4.0", "mcp==2.3.0"]
+    assert packages == ["print(2)", "print(1)"]
+    assert s.state_file.read_text() == "previous record"

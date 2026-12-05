@@ -3521,6 +3521,8 @@ def build_server(cfg=None, host: str = "127.0.0.1", port: int = 8765):
         srv = _Server("xuexitong", instructions=describe(prof), version=__version__)
     else:
         srv = _Server("xuexitong", instructions=describe(prof), host=host, port=port)
+        # FastMCP 1.x reads serverInfo.version from its low-level server.
+        srv._mcp_server.version = __version__
     for name, kind, desc, fn in TOOLS:
         if name in _state["allowed"]:
             srv.tool(name=name, description=desc, annotations=ToolAnnotations(**_HINTS[kind]))(_wrap(fn, kind))

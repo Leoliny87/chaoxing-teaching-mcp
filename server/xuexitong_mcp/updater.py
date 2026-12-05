@@ -25,6 +25,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -128,6 +129,18 @@ def install_deps(root: Path, lock: str) -> None:
         raise UpdateError(f"依赖安装失败：{(p.stderr or p.stdout).strip()[-300:]}")
 
 
+def refresh_package(root: Path) -> None:
+    """Refresh editable distribution metadata as well as the importable source."""
+    from importlib import metadata
+    try:
+        metadata.distribution("xuexitong-mcp")
+    except metadata.PackageNotFoundError:
+        return  # Older launcher-only installations have no editable package.
+    subprocess.run([sys.executable, "-m", "pip", "install", "--disable-pip-version-check",
+                    "--no-deps", "-q", "-e", str(root / "server")],
+                   check=True, capture_output=True, timeout=300)
+
+
 def update(s: Settings, root: Path = ROOT, to: str = "", check_only: bool = False, deps: bool = True,
            current: str = __version__, log=print) -> dict:
     if not (root / ".git").exists():
@@ -142,7 +155,13 @@ def update(s: Settings, root: Path = ROOT, to: str = "", check_only: bool = Fals
     else:
         newer = [t for t in tags if parse_version(t) > parse_version(current)]
         if not newer:
-            return {"ok": True, "updated": False, "current": current, "latest": tags[-1] if tags else None, "message": "已是最新版本。"}
+            latest = tags[-1] if tags else None
+            matches = bool(latest and git(root, "rev-parse", "HEAD") == git(root, "rev-parse", latest + "^{commit}"))
+            message = "未找到发布标签。"
+            if latest:
+                message = "已是最新发布提交。" if matches else "当前提交与最新发布标签不同。"
+            return {"ok": True, "updated": False, "current": current, "latest": latest,
+                    "matches_release": matches, "message": message}
         target = newer[-1]
     if check_only:
         return {"ok": True, "updated": False, "current": current, "available": target, "message": f"可以更新到 {target}。"}
@@ -154,11 +173,15 @@ def update(s: Settings, root: Path = ROOT, to: str = "", check_only: bool = Fals
         if p.returncode != 0:
             raise UpdateError(f"版本 {target} 的签名校验失败；没有更新。")
     prev = git(root, "rev-parse", "HEAD")
+    if prev == git(root, "rev-parse", target + "^{commit}"):
+        return {"ok": True, "updated": False, "current": current, "to": target,
+                "matches_release": True, "message": "当前提交与目标标签一致。"}
     lock_before = _file_hash(root, s.lock_file)
     s.state_file.parent.mkdir(parents=True, exist_ok=True)
-    s.state_file.write_text(json.dumps({"previous": prev, "previous_version": current, "target": target}), encoding="utf-8")
     log(f"正在切换到 {target} …")
     git(root, "checkout", "--quiet", "--detach", target)
+    lock_changed = False
+    refresh_started = False
     try:
         problems = check_manifest(root)
         if problems:
@@ -167,12 +190,23 @@ def update(s: Settings, root: Path = ROOT, to: str = "", check_only: bool = Fals
         if deps and lock_changed:
             log("依赖有变化，正在安装 …")
             install_deps(root, s.lock_file)
+        if deps:
+            refresh_started = True
+            refresh_package(root)
         self_test(root)
+        with tempfile.NamedTemporaryFile(dir=s.state_file.parent, mode="w", encoding="utf-8", delete=False) as record:
+            json.dump({"previous": prev, "previous_version": current, "target": target}, record)
+        try:
+            os.replace(record.name, s.state_file)
+        finally:
+            Path(record.name).unlink(missing_ok=True)
     except Exception as e:
         log(f"更新失败，正在回到原版本：{e}")
         git(root, "checkout", "--quiet", "--detach", prev)
-        if deps and _file_hash(root, s.lock_file) != lock_before:
+        if deps and lock_changed:
             install_deps(root, s.lock_file)
+        if refresh_started:
+            refresh_package(root)
         raise UpdateError(f"更新到 {target} 失败，已回到原版本：{e}") from None
     return {"ok": True, "updated": True, "from": current, "to": target, "deps_reinstalled": bool(deps and lock_changed),
             "message": "更新完成；重启 MCP 客户端（或本服务）后生效。"}
@@ -192,6 +226,8 @@ def rollback(s: Settings, root: Path = ROOT, deps: bool = True) -> dict:
     git(root, "checkout", "--quiet", "--detach", prev)
     if deps and _file_hash(root, s.lock_file) != lock_before:
         install_deps(root, s.lock_file)
+    if deps:
+        refresh_package(root)
     return {"ok": True, "rolled_back_to": st.get("previous_version") or prev[:12], "message": "已回到上一个版本；重启后生效。"}
 
 

@@ -12,6 +12,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "server"))
 
 from xuexitong_mcp import policy as P  # noqa: E402
+from xuexitong_mcp import __version__  # noqa: E402
 from xuexitong_mcp import server as srv  # noqa: E402
 from xuexitong_mcp.config import Config  # noqa: E402
 from xuexitong_mcp.xxt import XxtError  # noqa: E402
@@ -54,7 +55,8 @@ def test_build_server_registers_only_profile_tools_and_refuses_others(tmp_path, 
     cfg.profile, cfg.log_dir = "student", tmp_path
     monkeypatch.delenv("XUEXITONG_MCP_PROFILE", raising=False)
     try:
-        srv.build_server(cfg)
+        service = srv.build_server(cfg)
+        assert (service.version if srv._V2 else service._mcp_server.version) == __version__
         assert srv._state["profile"] == "student" and srv._state["allowed"] == set(P.STUDENT_BASE) | P.LOGIN_TOOLS
         assert cfg.min_nav_interval == 2.0 and srv._state["budget"].limit == 300
         r = srv._wrap(dict((n, f) for n, _, _, f in srv.TOOLS)["publish_notice"], "write")(course="x", title="t", content="c")

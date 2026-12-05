@@ -1,5 +1,5 @@
 ﻿# Install xuexitong-mcp from a release tag (Windows PowerShell 5.1+).
-#   powershell -ExecutionPolicy Bypass -File install.ps1 [-Profile student|reviewer|teacher] [-Ref v0.6.0]
+#   powershell -ExecutionPolicy Bypass -File install.ps1 [-Profile student|reviewer|teacher] [-Ref TAG]
 # The install is a git checkout so that `update` / `rollback` work later.
 # No account, password, cookie or token is asked for or stored by this script.
 param(
@@ -23,18 +23,26 @@ if (Test-Path "$Dir\.git") { throw "$Dir 已经安装过；更新请运行：`"$
 if (-not $Ref) {
     $tags = git ls-remote --tags --refs $Repo | ForEach-Object { ($_ -split "refs/tags/")[1] } | Where-Object { $_ -match '^v\d+\.\d+\.\d+$' }
     if (-not $tags) { throw "仓库里没有发布版本（vX.Y.Z 标签）。" }
-    $Ref = $tags | Sort-Object { $p = $_.TrimStart('v').Split('.'); [int]$p[0] * 1000000 + [int]$p[1] * 1000 + [int]$p[2] } | Select-Object -Last 1
+    $Ref = $tags | Sort-Object { [version]$_.Substring(1) } | Select-Object -Last 1
 }
 Write-Host "安装 $Ref 到 $Dir（角色：$Profile）"
 git clone --quiet $Repo $Dir
+if ($LASTEXITCODE -ne 0) { throw "克隆仓库失败。" }
 git -C $Dir -c advice.detachedHead=false checkout --quiet --detach $Ref
+if ($LASTEXITCODE -ne 0) { throw "无法检出指定版本 $Ref。" }
 
 Write-Host "创建虚拟环境 $Venv（Windows 上请保持短路径）"
-& cmd /c "$Python -m venv `"$Venv`""
+$pythonArgs = @()
+if ($Python -match '^(py(?:\.exe)?)\s+(-3(?:\.\d+)?)$') {
+    $Python = $Matches[1]
+    $pythonArgs = @($Matches[2])
+}
+& $Python @pythonArgs -m venv $Venv
+if ($LASTEXITCODE -ne 0) { throw "创建虚拟环境失败。" }
 $py = "$Venv\Scripts\python.exe"
-& $py -X utf8 -I -c "import sys; sys.path.insert(0, r'$Dir\server'); from xuexitong_mcp.updater import check_manifest; from pathlib import Path; p = check_manifest(Path(r'$Dir')); print('文件校验通过' if not p else '文件校验失败：' + '; '.join(p[:5])); sys.exit(1 if p else 0)"
+& $py -X utf8 -I -c "import sys; from pathlib import Path; root = Path(sys.argv[1]); sys.path.insert(0, str(root/'server')); from xuexitong_mcp.updater import check_manifest; p = check_manifest(root); print('文件校验通过' if not p else '文件校验失败：' + '; '.join(p[:5])); sys.exit(bool(p))" $Dir
 if ($LASTEXITCODE -ne 0) { throw "文件校验失败，已停止。" }
-& $py -m pip install --disable-pip-version-check -q -r "$Dir\requirements-lock-py314-linux.txt"
+& $py -m pip install --disable-pip-version-check -q -r "$Dir\requirements-lock-py314-linux.txt" -e "$Dir\server"
 if ($LASTEXITCODE -ne 0) { throw "依赖安装失败。" }
 
 $cfgDir = $ConfigDir
@@ -51,6 +59,6 @@ if (-not (Test-Path $cfg)) {
 if ($LASTEXITCODE -ne 0) { throw "自检失败。" }
 $launch = "$Dir\scripts\launch_stdio.py"
 Write-Host "`n安装完成。MCP 客户端配置示例："
-@{ mcpServers = @{ xuexitong = @{ command = $py; args = @("-I", $launch); env = @{ XUEXITONG_MCP_BROWSER = "填你的 BrowserSkill 实例 ID"; BSK_AUTO_START = "0"; BSK_AUTO_UPDATE = "off" } } } } | ConvertTo-Json -Depth 5
+@{ mcpServers = @{ xuexitong = @{ command = $py; args = @("-I", $launch, "--config", $cfg); env = @{ XUEXITONG_MCP_BROWSER = "填你的 BrowserSkill 实例 ID"; BSK_AUTO_START = "0"; BSK_AUTO_UPDATE = "off" } } } } | ConvertTo-Json -Depth 5
 Write-Host "`n以后更新：`"$py`" -I `"$launch`" update     回退：... rollback"
 Write-Host "每日自动更新：`"$py`" -I `"$launch`" schedule  会打印要登记的计划任务命令"
