@@ -80,7 +80,7 @@ class ModelLibrary:
         # The 3D toolbar is usable while chapter media are still loading.
         self.api.b.navigate(
             f"https://{M1}/mooc-ans/edit/chapters/{cid}/{chapter}?{query}",
-            wait="commit",
+            wait="domcontentloaded", timeout=100,
         )
         toolbar = (
             "if(location.origin!=="
@@ -93,16 +93,15 @@ class ModelLibrary:
           if(tools.length===1)return 'direct';
           const menus=[...document.querySelectorAll('.ans-cmp-menu')].filter(e=>
             e.offsetWidth && e.textContent.trim()==='更多');
-          return !tools.length && menus.length===1 && menus[0].id && {menu:menus[0].id};""")
+          return !tools.length && menus.length===1 && menus[0].id && {menu:menus[0].id};""",
+          timeout=75)
         if isinstance(mode, dict) and re.fullmatch(r"ans-cmp-menu-[0-9]+", str(mode.get("menu", ""))):
             self.api.b.click_selector("#" + mode["menu"])
-            button = self.api.wait_for(toolbar + "return tools.length===1 && tools[0].id;")
-            if not isinstance(button, str) or not re.fullmatch(r"cmd-resource3dV2-[0-9]+", button):
+            if not self.api.wait_for(toolbar + "return tools.length===1;"):
                 raise XxtError("未在已展开的「更多」菜单中找到唯一的 3D 资源按钮。")
-            self.api.b.click_selector("#" + button)
         elif mode != "direct":
             raise XxtError("章节编辑器未显示唯一的「3D资源」控件。")
-        elif not self.api.here(
+        if not self.api.here(
             toolbar + "if(tools.length!==1)return false;tools[0].click();return true;",
             retry_safe=False,
         ):

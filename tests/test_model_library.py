@@ -47,7 +47,7 @@ def test_no_navigation_to_untrusted_resource_picker(target):
     with pytest.raises(XxtError):
         lib.ModelLibrary(api, C, "9").open()
     assert api.b.navigate.call_count == 1
-    assert api.b.navigate.call_args.kwargs["wait"] == "commit"
+    assert api.b.navigate.call_args.kwargs == {"wait": "domcontentloaded", "timeout": 100}
 
 
 def test_reject_other_courses_chapter():
@@ -61,12 +61,11 @@ def test_reject_other_courses_chapter():
 def test_collapsed_editor_uses_the_visible_native_menu_and_button():
     api = Mock()
     api.chapters.return_value = [{"chapter_id": "9"}]
-    api.wait_for.side_effect = [{"menu": "ans-cmp-menu-10"}, "cmd-resource3dV2-21", None]
+    api.wait_for.side_effect = [{"menu": "ans-cmp-menu-10"}, True, None]
     with pytest.raises(XxtError, match="3D 资源入口"):
         lib.ModelLibrary(api, C, "9").open()
-    assert [call.args for call in api.b.click_selector.call_args_list] == [
-        ("#ans-cmp-menu-10",), ("#cmd-resource3dV2-21",)
-    ]
+    api.b.click_selector.assert_called_once_with("#ans-cmp-menu-10")
+    assert "tools[0].click()" in api.here.call_args.args[0]
     assert api.b.navigate.call_count == 1
 
 

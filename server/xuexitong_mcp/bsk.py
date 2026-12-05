@@ -684,7 +684,7 @@ class Bsk:
 
     # ------------------------------------------------------------------ high level
     def navigate(self, url: str, wait: str = "load", settle: float | None = None, *, allow_leave: bool = False,
-                 readiness: bool = True) -> str:
+                 readiness: bool = True, timeout: float | None = None) -> str:
         """Navigate the agent tab.
 
         allow_leave=True may ONLY be passed by a write op that has already finished and verified its
@@ -693,16 +693,17 @@ class Bsk:
         (alert/confirm/prompt, or beforeunload when allow_leave=False) is NEVER auto-accepted: a
         confirm() may be the site's own "确定删除/发布?" question.
         """
+        nav_timeout = self.cfg.t_navigate if timeout is None else timeout
         def b(ctx, obs):
             return ["navigate", url, "--context", ctx, "--observation", obs, "--wait-until", wait,
-                    "--timeout", f"{int(self.cfg.t_navigate)}s"]
+                    "--timeout", f"{int(nav_timeout)}s"]
         gap = float(getattr(self.cfg, "min_nav_interval", 0) or 0)   # policy throttle (risk control)
         wait_s = getattr(self, "_last_nav", 0.0) + gap - time.time()
         if wait_s > 0:
             time.sleep(wait_s)
         self._last_nav = time.time()
         try:
-            d = self._act(b, retry_safe=True, need_obs=True, timeout=self.cfg.t_navigate + 10)
+            d = self._act(b, retry_safe=True, need_obs=True, timeout=nav_timeout + 10)
         except BskError as e:
             if e.code == "permission_denied":
                 raise
@@ -710,7 +711,7 @@ class Bsk:
                 raise
             if not self._resolve_leave_dialog(allow_leave):
                 raise
-            d = self._act(b, retry_safe=True, need_obs=True, timeout=self.cfg.t_navigate + 10)
+            d = self._act(b, retry_safe=True, need_obs=True, timeout=nav_timeout + 10)
         self.url = d.get("final_url") or d.get("url") or url
         self.obs_text = ""
         time.sleep(self.cfg.settle if settle is None else settle)
