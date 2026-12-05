@@ -2,7 +2,7 @@ import struct
 import sys
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, call
 
 import pytest
 
@@ -61,17 +61,18 @@ def test_reject_other_courses_chapter():
 def test_collapsed_editor_uses_the_visible_native_menu_and_button():
     api = Mock()
     api.chapters.return_value = [{"chapter_id": "9"}]
-    api.wait_for.side_effect = [{"menu": "ans-cmp-menu-10"}, True, None]
+    api.wait_for.side_effect = [{"menu": "ans-cmp-menu-10"}, "cmd-resource3dV2-20", None]
     with pytest.raises(XxtError, match="3D 资源入口"):
         lib.ModelLibrary(api, C, "9").open()
-    api.b.click_selector.assert_called_once_with("#ans-cmp-menu-10")
-    assert "tools[0].click()" in api.here.call_args.args[0]
+    assert api.b.click_selector.call_args_list == [call("#ans-cmp-menu-10"), call("#cmd-resource3dV2-20")]
+    api.here.assert_not_called()
     assert api.b.navigate.call_count == 1
 
 
 def test_preview_checks_rendered_native_viewer():
     api = Mock()
-    lib.ModelLibrary(api, C, "9").preview(ITEM)
+    api.wait_for.return_value = ITEM["name"]
+    assert lib.ModelLibrary(api, C, "9").preview(ITEM)["name"] == ITEM["name"]
     api.b.navigate.assert_called_once_with("https://vrmodel.sslibweb.com/preview/4")
     assert (
         "canvas" in api.wait_for.call_args.args[0]
@@ -80,6 +81,27 @@ def test_preview_checks_rendered_native_viewer():
     api.wait_for.return_value = False
     with pytest.raises(XxtError):
         lib.ModelLibrary(api, C, "9").preview(ITEM)
+
+
+def test_verified_chapter_link_can_be_after_the_card_excerpt():
+    api = Mock()
+    studio = lib.ModelLibrary(api, C, "9")
+    card = {"card_id": "13", "content_html": "<p>Long chapter</p>", "truncated": True}
+    api.chapter_cards.return_value = {"course_id": C.id, "chapter_id": "9", "cards": [card]}
+    api._read_card.return_value = {"id": 13, "description": '<a href="https://vrmodel.sslibweb.com/preview/4">View</a>'}
+    api.wait_for.return_value = ITEM["name"]
+    assert studio.chapter_preview("4")["name"] == ITEM["name"]
+    api._read_card.assert_called_once_with(C, "9", "13")
+
+
+@pytest.mark.parametrize("chapter,host", [("8", "vrmodel.sslibweb.com"), ("9", "example.org")])
+def test_chapter_preview_requires_exact_chapter_and_model_origin(chapter, host):
+    api = Mock()
+    card = {"card_id": "13", "content_html": f'<iframe src="https://{host}/preview/4"></iframe>', "truncated": False}
+    api.chapter_cards.return_value = {"course_id": C.id, "chapter_id": chapter, "cards": [card]}
+    with pytest.raises(XxtError):
+        lib.ModelLibrary(api, C, "9").chapter_preview("4")
+    api.b.navigate.assert_not_called()
 
 
 def test_each_next_page_must_advance():

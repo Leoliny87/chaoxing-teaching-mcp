@@ -4,10 +4,11 @@ import json
 import re
 import shutil
 import struct
+from typing import Literal
 from urllib.parse import urlencode, urlsplit
 
 from .ops_course_graph_authoring import numeric
-from .ops_teaching_model import HOST
+from .ops_teaching_model import HOST, ModelLinks
 from .ops_upload import safe_name
 from .xxt import M1, XxtError
 
@@ -97,11 +98,13 @@ class ModelLibrary:
           timeout=75)
         if isinstance(mode, dict) and re.fullmatch(r"ans-cmp-menu-[0-9]+", str(mode.get("menu", ""))):
             self.api.b.click_selector("#" + mode["menu"])
-            if not self.api.wait_for(toolbar + "return tools.length===1;"):
+            action = self.api.wait_for(toolbar + "return tools.length===1 && tools[0].id;")
+            if not isinstance(action, str) or not re.fullmatch(r"cmd-resource3d(?:V2)?-[0-9]+", action):
                 raise XxtError("未在已展开的「更多」菜单中找到唯一的 3D 资源按钮。")
+            self.api.b.click_selector("#" + action)
         elif mode != "direct":
             raise XxtError("章节编辑器未显示唯一的「3D资源」控件。")
-        if not self.api.here(
+        elif not self.api.here(
             toolbar + "if(tools.length!==1)return false;tools[0].click();return true;",
             retry_safe=False,
         ):
@@ -192,7 +195,7 @@ class ModelLibrary:
             "const id="
             + json.dumps(row["id"])
             + ",name="
-            + json.dumps(row["name"])
+            + json.dumps(row.get("name"))
             + ",origin="
             + json.dumps(ORIGIN)
             + """;
@@ -203,13 +206,35 @@ class ModelLibrary:
           const res=await fetch(native,{credentials:'include',redirect:'error',cache:'no-store'});if(!res.ok)return false;
           const j=await res.json(),m=j.result;
           const c=m&&typeof m.configJSON==='string'?JSON.parse(m.configJSON):m?.configJSON;
-          return !!j.success && String(m?.id)===id && c?.modelSettings?.name===name
-            && [...document.querySelectorAll('canvas')].some(e=>e.width>0&&e.height>0);""",
+          const actual=c?.modelSettings?.name;
+          if(!j.success || String(m?.id)!==id || typeof actual!=='string' || !actual.trim()
+            || (name!==null && actual!==name)
+            || ![...document.querySelectorAll('canvas')].some(e=>e.width>0&&e.height>0))return false;
+          return actual;""",
             timeout=35,
         )
-        if not receipt:
+        if not isinstance(receipt, str) or not receipt.strip():
             raise XxtError("模型预览未读回对应 ID、名称及画布。")
-        return {"model_id": row["id"], "name": row["name"], "preview_url": url}
+        return {"model_id": row["id"], "name": receipt, "preview_url": url}
+
+    def chapter_preview(self, model_id):
+        chapter = numeric(self.chapter)
+        data = self.api.chapter_cards(self.c.id, chapter)
+        if str(data["course_id"]) != str(self.c.id) or str(data["chapter_id"]) != chapter:
+            raise XxtError("章节回读与所选课程或章节 ID 不符。")
+        for card in data["cards"]:
+            links = ModelLinks()
+            links.feed(card["content_html"])
+            if card["truncated"] and model_id not in links.models:
+                full = self.api._read_card(self.c, chapter, card["card_id"])
+                if (not isinstance(full, dict) or str(full.get("id")) != card["card_id"]
+                        or not isinstance(full.get("description"), str)):
+                    raise XxtError("未能回读章节的完整卡片。")
+                links = ModelLinks()
+                links.feed(full["description"])
+            if model_id in links.models:
+                return self.preview({"id": model_id})
+        raise XxtError("所选章节的卡片中未找到对应的超星模型预览链接。")
 
     def upload(self, snap, name):
         pre = (
@@ -292,10 +317,16 @@ def register_model_library(
 
     @tool(
         "read",
-        "从模型库按原生 ID 核实模型，再打开并核对可用于章节或门户的公开预览链接。",
+        "从个人模型库或指定章节已挂载的链接核实模型，打开原生预览并核对 ID、名称和三维画布。",
     )
-    def get_teaching_model_preview(course: str, chapter_id: str, model_id: str) -> dict:
+    def get_teaching_model_preview(
+        course: str, chapter_id: str, model_id: str,
+        source: Literal["个人模型库", "章节链接"] = "个人模型库",
+    ) -> dict:
         numeric(model_id)
+        if source == "章节链接":
+            api = client()
+            return ModelLibrary(api, api.course(course), chapter_id).chapter_preview(model_id)
         studio = library(course, chapter_id)
         row = studio.page(find=lambda r: r["id"] == model_id)
         if not row:
