@@ -518,7 +518,7 @@ class Bsk:
                 and destination.path.rstrip("/") == "/login"):
             self._login_handoff = not self.preserve_tab
             self.preserve_tab = True
-            raise BskError("login_required", "配置指定的 Profile 已跳转到学习通登录页；请本人在此 Profile 手动登录后再继续。")
+            raise BskError("login_required", "当前绑定的 Chrome 配置已跳转到学习通登录页。")
 
         # load fires before the portal asynchronously renders its course cards.
         # Observe bounded, successful receipts; never replay a refused action.

@@ -91,6 +91,7 @@
 
 ## 1.1 学生端入口（实测）
 
+- `list_my_courses` 按班级列出选课记录。学生课程工具的 `course` 参数接受唯一匹配的课程名或课程 ID，也接受列表返回的 `course_ref`（`课程ID_班级ID`）。同课多班时选择目标班的 `course_ref`。
 - 「我学的课」列表：`POST mooc2-ans/visit/courselistdata`，表单参数 `courseType=1`（0 表示我教的课），返回 HTML；每门课是一个 `div.course.learnCourse`，隐藏字段含 courseId、clazzId、curPersonId。
 - 测试课「助手」同时出现在「我教的课」和「我学的课」。学生身份所在的班是「测试」班。
 - 学生课程入口：`mooc1/visit/stucoursemiddle?courseid&clazzid&cpi&ismooc2=1&v=2`，会跳到 `mooc2-ans/mycourse/stu`。

@@ -13,6 +13,9 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from .bsk import FIXED_HOMEPAGE
+from .config import Config
+
 SERVICE = "xuexitong-mcp"
 LOGIN_URL = "https://passport2.chaoxing.com/login"
 HOME_HOST = "i.mooc.chaoxing.com"
@@ -21,6 +24,15 @@ _MAX_BODY = 64 * 1024
 
 class LoginError(RuntimeError):
     pass
+
+
+def login_required_result(cfg: Config) -> dict:
+    result = {"ok": False, "login": "未登录", "login_url": FIXED_HOMEPAGE}
+    if not cfg.auto_login or "login" in cfg.deny_tools:
+        return {**result, "needs_human": True, "hint": "当前配置关闭了自动登录或禁用了 login。请本人在已绑定的 Chrome 配置登录学习通。"}
+    return {**result, "needs_human": False, "next_tool": "login",
+            "hint": "请在当前 Chrome 配置调用无参数的 login()。它会复用本机已保存的账号和密码。"
+                    "缺少凭据时由本人填写本机表单，验证码或滑块由本人完成。登录后先核对上次操作的状态。"}
 
 
 def _default_backend():

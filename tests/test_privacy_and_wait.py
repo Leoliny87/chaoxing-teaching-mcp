@@ -113,10 +113,17 @@ def test_cli_error_text_not_in_tool_result(cfg):
     assert r["browser_error"]["reason"] == "target_closed"
 
 
-def test_local_error_message_kept(cfg):
-    e = BskError("login_required", "配置指定的 Profile 已跳转到学习通登录页；请本人手动登录后再继续。")
+@pytest.mark.parametrize(("auto_login", "deny", "manual"), [(True, [], False), (False, [], True), (True, ["login"], True)])
+def test_login_required_guidance_respects_current_config(cfg, monkeypatch, auto_login, deny, manual):
+    cfg.auto_login, cfg.deny_tools = auto_login, deny
+    monkeypatch.setitem(srv._state, "cfg", cfg)
+    e = BskError("login_required", "已跳转到学习通登录页。")
     r = srv._err(e)
-    assert "登录页" in r["error"] and r["needs_human"] is True
+    assert "登录页" in r["error"] and r["needs_human"] is manual
+    if manual:
+        assert "next_tool" not in r
+    else:
+        assert r["next_tool"] == "login" and "已保存" in r["hint"]
 
 
 def test_local_file_upload_denial_has_profile_specific_hint(cfg):

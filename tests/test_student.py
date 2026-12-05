@@ -36,6 +36,52 @@ QS = [
 ]
 
 
+def test_student_course_refs_select_current_enrolments():
+    student = object.__new__(StudentOps)
+    rows = [{"id": "101", "clazz_id": klass, "cpi": "9", "name": "合成实训"} for klass in ("21", "22", "23")]
+    rows.append({"id": "102", "clazz_id": "24", "cpi": "8", "name": "另一门课"})
+    student.on = lambda *args: rows
+
+    listed = student.my_courses()
+    assert [row["course_ref"] for row in listed] == ["101_21", "101_22", "101_23", "102_24"]
+    for row in listed:
+        chosen = student._stu_course(row["course_ref"])
+        assert (chosen.id, chosen.clazz_id) == (row["course_id"], row["class_id"])
+    for query in ("101", "合成实训", "实训"):
+        with pytest.raises(XxtError, match=r"3 个匹配.*list_my_courses.*course_ref"):
+            student._stu_course(query)
+    for query in ("102", "另一门课", "另一"):
+        assert student._stu_course(query).clazz_id == "24"
+    del rows[1:3]
+    rows[-1]["name"] = "101_22"
+    student.my_courses()
+    assert student._stu_course("101").clazz_id == "21"
+    with pytest.raises(XxtError, match="list_my_courses"):
+        student._stu_course("101_22")
+
+
+def test_student_course_context_rejects_a_different_class():
+    student = object.__new__(StudentOps)
+    target = StuCourse(id="101", clazz_id="22", cpi="9", name="合成实训")
+    student._stu = {"101_22": target}
+    student.b = SimpleNamespace(navigate=lambda *args, **kw: None)
+    student.wait_for = lambda *args, **kw: {"courseid": "101", "clazzid": "21", "cpi": "9"}
+    with pytest.raises(XxtError, match="班级"):
+        student._stu_ctx("101_22")
+    assert not target.params
+
+
+def test_student_tool_schema_explains_how_to_select_a_class():
+    from typing import get_type_hints
+
+    from pydantic import TypeAdapter
+    from xuexitong_mcp import server
+
+    params = get_type_hints(server.list_my_assignments, include_extras=True)
+    description = TypeAdapter(params["course"]).json_schema()["description"]
+    assert all(term in description for term in ("list_my_courses", "course_ref", "课程ID_班级ID"))
+
+
 def test_build_answers_maps_each_type():
     ops = {o["qid"]: o for o in StudentOps.build_answers(QS, {
         "1": "b", "2": "C,A", "3": "错", "4": "第一行<b>\n第二行", "6": ["x", "y"], "7": "BA", "8": "CAB", "9": ["B", "C"],

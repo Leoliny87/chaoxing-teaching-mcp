@@ -25,7 +25,8 @@ except ImportError:  # mcp 1.x
 
 from . import __version__
 from . import config as _config
-from .bsk import BskError, JsError, FIXED_HOMEPAGE
+from .bsk import BskError, JsError
+from .login import login_required_result
 from .xxt import NeedsHuman, XxtError, make_client
 from .privacy import redact_result, safe_browser_error_details, safe_error_text, safe_exception_log
 
@@ -68,8 +69,7 @@ def _err(e: Exception) -> dict:
             if e.code != "login_required":
                 existing.b._login_handoff = False
         if e.code == "login_required":
-            return {"ok": False, "needs_human": True, "login": "未登录", "login_url": FIXED_HOMEPAGE,
-                    "error": msg, "hint": "请调用 login 工具输入账号密码自动登录（滑块需本人完成）；也可手动在浏览器登录。不自动重试，不更换实例。"}
+            return {**login_required_result(_state["cfg"] or _config.load()), "error": msg}
         if e.code == "cdp_failed" and e.data.get("phase") == "set_files" and e.data.get("reason") == "set_file_input_failed":
             try:
                 chrome_error = json.loads(e.message)
@@ -362,7 +362,7 @@ def health_check() -> dict:
     return client().health()
 
 
-@tool(L, "首次登录引导：打开本机表单输入学习通账号密码（存系统 keyring），自动填表登录，滑块需本人完成；之后凭据持久复用。不回传密码。")
+@tool(L, "登录当前绑定的 Chrome。无需参数，优先复用本机已保存的学习通凭据（系统 keyring），缺少凭据时才打开本机表单。验证码或滑块由本人完成。")
 def login() -> dict:
     from . import login as _login
     cfg = _state["cfg"] or _config.load()
@@ -1226,7 +1226,7 @@ def add_task_points(course: Course_, task_id: TaskId_, kind: TaskPointKind_,
 
 
 # ------------------------------------------------------------------ 学生端（我学的课）
-StuCourse_ = Annotated[str, Field(description="「我学的课」里的课程名或课程ID")]
+StuCourse_ = Annotated[str, Field(description="可用课程名或课程ID。匹配多个班级时，传 list_my_courses 中目标班的 course_ref（课程ID_班级ID）。")]
 Assignment_ = Annotated[str, Field(description="作业ID（list_my_assignments 返回的 assignment_id）")]
 Answers_ = Annotated[dict, Field(description="按题号作答，如 {\"1\":\"A\",\"2\":\"对\",\"3\":\"我的作答文字\"}；多选填 \"AC\"。只能填学生本人的作答")]
 SUBMIT_PHRASE = "确认提交"
@@ -1234,7 +1234,7 @@ _STUDENT_ATTACHMENT_MAX_BYTES = 500 * 1024 ** 2
 _STUDENT_ATTACHMENT_MAX_FILES = 10
 
 
-@tool(R, "学生端：列出「我学的课」（课程名、课程ID、班级ID、教师）。")
+@tool(R, "学生端：列出「我学的课」。每条选课记录含课程名、教师、course_id、class_id 和可直接传给学生课程工具的 course_ref（课程ID_班级ID）。")
 def list_my_courses() -> list:
     return client().my_courses()
 

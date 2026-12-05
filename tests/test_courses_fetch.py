@@ -109,6 +109,29 @@ def test_courses_merges_ct0_ct1_so_student_courses_not_missed(cfg, monkeypatch):
     assert [x for x in out if x.id == "249359480"][0].name == "助手"
 
 
+@pytest.mark.parametrize("probe", ["session_redirect", "notice_login", "unconfirmed"])
+def test_health_distinguishes_login_handoff_from_an_unconfirmed_probe(cfg, monkeypatch, probe):
+    c = _client(cfg)
+    monkeypatch.setattr(c.b, "doctor", lambda: [{"name": "extension connected", "ok": True}])
+
+    def ensure(**kwargs):
+        c.b.session, c.b.tab = "s", 1
+        if probe == "session_redirect":
+            raise bsk_mod.BskError("login_required", "已跳转到学习通登录页。")
+
+    monkeypatch.setattr(c.b, "ensure_session", ensure)
+    monkeypatch.setattr(c, "on", lambda *a, **k: {"login_required": True} if probe == "notice_login" else {"ok": False})
+    monkeypatch.setattr(c, "courses", lambda **kw: pytest.fail("course lookup requires a verified login"))
+    result = c.health()
+    assert result["ok"] is False
+    if probe == "unconfirmed":
+        assert result["login"] == "未能确认" and "next_tool" not in result
+    else:
+        assert result["login"] == "未登录" and result["next_tool"] == "login"
+        assert result["needs_human"] is False and "已保存" in result["hint"]
+        assert result["session"] == {"bound": True}
+
+
 def test_health_detects_language_via_static_portal_fetch(cfg, monkeypatch):
     from xuexitong_mcp.xxt import NOTICE
     c = _client(cfg)

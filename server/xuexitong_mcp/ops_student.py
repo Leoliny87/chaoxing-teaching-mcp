@@ -93,26 +93,38 @@ class StudentOps(XxtBase):
         """)
         if not isinstance(rows, list):
             raise XxtError("「我学的课」列表读取失败。")
-        self._stu = self._stu or {}
+        previous = self._stu or {}
+        current = {}
         out = []
         for r in rows:
             if not (r.get("id") and r.get("clazz_id") and r.get("cpi")):
                 continue
             key = f"{r['id']}_{r['clazz_id']}"
-            prev = self._stu.get(key)
-            self._stu[key] = prev or StuCourse(id=str(r["id"]), clazz_id=str(r["clazz_id"]), cpi=str(r["cpi"]), name=r.get("name") or "")
-            out.append({"course_id": r["id"], "class_id": r["clazz_id"], "name": r.get("name"), "teacher": r.get("teacher") or ""})
+            course = previous.get(key)
+            name, cpi = r.get("name") or "", str(r["cpi"])
+            if course is None or course.name != name or course.cpi != cpi:
+                course = StuCourse(id=str(r["id"]), clazz_id=str(r["clazz_id"]), cpi=cpi, name=name)
+            current[key] = course
+            out.append({"course_id": r["id"], "class_id": r["clazz_id"], "course_ref": key,
+                        "name": r.get("name"), "teacher": r.get("teacher") or ""})
+        self._stu = current
         return out
 
     def _stu_course(self, q: str) -> StuCourse:
         if not self._stu:
             self.my_courses()
         q = str(q).strip()
-        hits = [c for c in (self._stu or {}).values() if q in (c.id, f"{c.id}_{c.clazz_id}") or c.name == q]
-        if not hits:
-            hits = [c for c in (self._stu or {}).values() if q and q in c.name]
+        courses = self._stu or {}
+        if q in courses:
+            return courses[q]
+        hits = []
+        if q and not re.fullmatch(r"[0-9]+_[0-9]+", q):
+            hits = [c for c in courses.values() if q == c.id or q == c.name]
+            if not hits:
+                hits = [c for c in courses.values() if q in c.name]
         if len(hits) != 1:
-            raise XxtError(f"「我学的课」里找不到唯一的课程「{q}」（{len(hits)} 个匹配）；请用课程ID。")
+            raise XxtError(f"「我学的课」中「{q}」有 {len(hits)} 个匹配。请从 list_my_courses 选择目标班级，"
+                           "把该条的 course_ref（课程ID_班级ID）传入 course。")
         return hits[0]
 
     def _stu_ctx(self, q: str) -> StuCourse:
@@ -126,8 +138,10 @@ class StudentOps(XxtBase):
             const P={courseid:v('courseid'),clazzid:v('clazzid'),cpi:v('cpi'),t:v('t'),enc:v('enc'),openc:v('openc'),workEnc:v('workEnc'),examEnc:v('examEnc'),bbsid:v('bbsid')};
             return (P.enc&&P.workEnc&&P.t)?P:null;
         """, timeout=20)
-        if not isinstance(p, dict) or p.get("courseid") != c.id:
+        if not isinstance(p, dict):
             raise XxtError("无法以学生身份打开该课程（课程页缺少签名参数）。")
+        if (p.get("courseid"), p.get("clazzid"), p.get("cpi")) != (c.id, c.clazz_id, c.cpi):
+            raise XxtError("学生课程页与所选课程、班级或选课身份不符。请用 list_my_courses 核对目标班级。")
         c.params, c.t = p, time.time()
         return c
 

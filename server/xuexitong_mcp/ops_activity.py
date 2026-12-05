@@ -9,7 +9,8 @@ import time
 from pathlib import Path
 from typing import Any
 
-from .bsk import BskError, FIXED_HOMEPAGE
+from .bsk import BskError
+from .login import login_required_result
 from .privacy import safe_browser_error_details, safe_error_text
 from .xxt import (ACTIVE_STATUS, BASE_PAGE, M2, ML, NOTICE, SIGN_TYPES, _G, Course, XxtBase, XxtError, _best, _safe_id)
 
@@ -380,9 +381,23 @@ class ActivityOps(XxtBase):
             # Report only that control is bound; session/tab handles stay internal.
             res["session"] = {"bound": isinstance(self.b.session, str) and isinstance(self.b.tab, int)}
             step = "login"
-            lg = self.on(NOTICE, "const r=await fetch('/mobile/notice/getNoticeList?type=2&tag=&lastValue=',{credentials:'include'}); if(!r.ok) return {ok:false,http_status:r.status}; const t=await r.text(); try{const j=JSON.parse(t); return {ok:Array.isArray(j?.notices?.list)}}catch(e){return {ok:false,url:r.url}}")
-            res["login"] = "已登录" if isinstance(lg, dict) and lg.get("ok") else f"未登录或登录已过期，请在 Chrome 中手动登录学习通（{lg}）"
-            if res["login"] == "已登录" and getattr(self.b, "_login_handoff", False):
+            lg = self.on(NOTICE, """
+                const r=await fetch('/mobile/notice/getNoticeList?type=2&tag=&lastValue=',{credentials:'include'});
+                const u=new URL(r.url);
+                if(r.status===401 || (r.redirected && u.origin==='https://passport2.chaoxing.com'
+                    && ['/login','/login/'].includes(u.pathname))) return {login_required:true};
+                if(!r.ok) return {ok:false,http_status:r.status};
+                try {const j=await r.json(); return {ok:Array.isArray(j?.notices?.list)}}
+                catch {return {ok:false}}
+            """)
+            if isinstance(lg, dict) and lg.get("login_required") is True:
+                return {**res, **login_required_result(self.cfg)}
+            if not isinstance(lg, dict) or lg.get("ok") is not True:
+                if isinstance(lg, dict) and isinstance(lg.get("http_status"), int):
+                    res["login_http_status"] = lg["http_status"]
+                return {**res, "ok": False, "login": "未能确认", "error": "登录状态探测未返回有效的通知列表。"}
+            res["login"] = "已登录"
+            if getattr(self.b, "_login_handoff", False):
                 self.b.preserve_tab = False
                 self.b._login_handoff = False
             step = "courses"
@@ -413,8 +428,7 @@ class ActivityOps(XxtBase):
                 self.b._login_handoff = False
             res["browser_error"] = safe_browser_error_details(e, health_step=step)
             if e.code == "login_required":
-                res.update(login="未登录", needs_human=True, login_url=FIXED_HOMEPAGE,
-                           hint="请本人在固定 local_browser / example-browser-id Profile 手动登录学习通；不要提交密码到聊天，也不要切换浏览器实例或自动重试。")
+                res.update(login_required_result(self.cfg))
                 if isinstance(self.b.session, str) and isinstance(self.b.tab, int):
                     res["session"] = {"bound": True}
         except Exception as e:  # report, don't raise
