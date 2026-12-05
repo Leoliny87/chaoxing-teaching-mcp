@@ -47,7 +47,7 @@ def test_no_navigation_to_untrusted_resource_picker(target):
     with pytest.raises(XxtError):
         lib.ModelLibrary(api, C, "9").open()
     assert api.b.navigate.call_count == 1
-    assert api.b.navigate.call_args.kwargs == {"wait": "domcontentloaded", "timeout": 100}
+    assert api.b.navigate.call_args.kwargs == {"wait": "commit"}
 
 
 def test_reject_other_courses_chapter():
